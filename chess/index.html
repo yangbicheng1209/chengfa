@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#102b35">
+  <title>机甲棋战 · 英雄对怪兽</title>
+  <meta name="description" content="机甲英雄迎战怪兽军团，点亮合法走法，一起学国际象棋。支持电脑对战和双人同屏。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23102b35'/%3E%3Ctext x='20' y='30' text-anchor='middle' font-size='31' fill='%23f6d07c'%3E♞%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="../typing/sounds.js" defer></script>
+  <script type="module" src="game.js"></script>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <a class="back" href="../index.html">← 学习基地</a>
+      <div class="top-controls"><button id="soundButton" aria-pressed="true">♪ 声音开</button><button id="helpButton">怎么玩 <span>?</span></button></div>
+    </header>
+    <section class="intro" aria-labelledby="title">
+      <div><div class="eyebrow"><span class="signal"></span> HEROES vs MONSTERS</div><h1 id="title">机甲棋战<span>怪兽来袭！</span></h1><p>用智慧出招，守护你的国王。</p></div>
+      <div class="match-emblems" aria-hidden="true"><div id="heroEmblem"></div><b>VS</b><div id="monsterEmblem"></div></div>
+    </section>
+    <div class="game-layout">
+      <section class="arena" aria-label="国际象棋对局">
+        <div class="player opponent"><div class="player-avatar monster">怪</div><div class="player-name"><strong>怪兽军团 <span>黑方</span></strong><small id="opponentNote">电脑对手 · 轻松入门</small></div><span class="turn-tag" id="blackTurn">等待出招</span></div>
+        <div class="board-frame"><div id="board" class="board" role="grid" aria-label="国际象棋棋盘，白方在下，黑方在上"></div></div>
+        <div class="player hero"><div class="player-avatar">英</div><div class="player-name"><strong>英雄战队 <span>白方</span></strong><small id="heroNote">你来指挥 · 白方先走</small></div><span class="turn-tag active" id="whiteTurn">轮到你了</span></div>
+        <div class="board-toolbar"><button id="undoButton">↶ 悔一步</button><button id="flipButton">⇅ 翻转棋盘</button><button id="hintButton" aria-pressed="true">● 走法提示开</button></div>
+        <p class="board-caption"><span class="dot-demo"></span> 圆点可以走 <span class="ring-demo"></span> 圆环可以吃子 <span class="last-demo"></span> 上一步</p>
+      </section>
+      <aside class="sidebar">
+        <section class="control-panel panel">
+          <div class="section-label">选择你的战场</div>
+          <div class="mode-switch" role="group" aria-label="对战方式"><button id="computerMode" aria-pressed="true">对战怪兽 <small>一个人玩</small></button><button id="localMode" aria-pressed="false">双人对战 <small>一起动脑</small></button></div>
+          <label class="difficulty-label" for="difficulty">怪兽实力 <select id="difficulty"><option value="easy">轻松入门</option><option value="normal">认真过招</option></select></label>
+          <button class="new-game" id="newButton">＋ 开始新对局</button>
+        </section>
+        <section class="status-panel panel" aria-live="polite" aria-atomic="true"><div class="section-label" id="statusKicker">战场播报</div><h2 id="statusTitle">英雄先行</h2><p id="statusText">点一位英雄，再点亮起的格子出招。</p></section>
+        <section class="guide-panel panel"><div class="section-label">指挥官小课堂</div><div class="guide-heading"><div id="guideArt" aria-hidden="true"></div><div><h2 id="guideTitle">先认识你的战队</h2><span id="guideSubtitle">每个角色，都是一枚棋子</span></div></div><p id="guideText">点选棋子，就能看到它的名字和走法。目标是将死对方国王。</p><div class="piece-guide" id="pieceGuide" role="group" aria-label="认识六种棋子"></div></section>
+        <section class="captures-panel panel"><div class="section-label">收服战报</div><div class="capture-line"><span>英雄收服</span><div id="whiteCaptures">还没有怪兽</div></div><div class="capture-line"><span>怪兽吃掉</span><div id="blackCaptures">英雄都在</div></div></section>
+        <details class="history-panel panel"><summary>对局记录 <span id="moveCount">0 步</span></summary><div id="moveList" class="move-list"><p>第一步，等你出招。</p></div></details>
+        <p class="save-note" id="saveNote">自动保存在这台设备，下次回来接着下。</p>
+      </aside>
+    </div>
+    <footer>机甲和怪兽是角色外衣，棋子的走法遵循国际象棋规则。<a href="vendor/README.md">规则引擎与许可</a></footer>
+  </main>
+  <dialog id="helpDialog" aria-labelledby="helpTitle"><div class="dialog-top"><span class="section-label">新手指挥手册</span><button id="closeHelp" aria-label="关闭说明">✕</button></div><h2 id="helpTitle">出招前，认识三个规则</h2><div class="help-rule"><b>01</b><div><h3>一回合，走一枚棋子</h3><p>英雄执白先走，之后双方轮流走。点自己的棋子，再点圆点或圆环，就能移动或吃子。</p></div></div><div class="help-rule"><b>02</b><div><h3>保护国王，想办法将死</h3><p>国王受到攻击叫“将军”，必须马上化解。被将军且无路可解，才叫“将死”。国王不能被吃，也不能走进被攻击的格子。</p></div></div><div class="help-rule"><b>03</b><div><h3>六种棋子，六种本领</h3><p>王走一格，后走横竖斜线，车走横竖，象走斜线，马走“日”并能跳子，兵向前走、斜着吃。点棋子下方的名字可以随时复习。</p></div></div><div class="special-rules"><strong>特殊走法也准备好了</strong><p>支持王车易位、吃过路兵和兵到底线后的升变；升变时可以选后、车、象或马。无子可走但没被将军是逼和。重复局面、五十回合未动兵未吃子及子力不足也会判和。</p><p>“悔一步”在电脑对战中撤回你和怪兽最近的一轮；双人对战撤回一手。电脑会思考，但只是入门陪练。</p></div><button id="startButton" class="primary">准备好，出战！</button></dialog>
+  <dialog id="promotionDialog" aria-labelledby="promotionTitle"><div class="section-label">小兵进化</div><h2 id="promotionTitle">抵达底线！选择新的角色</h2><p>可以变成后、车、象或马。皇后通常最有力量。</p><div id="promotionChoices" class="promotion-choices"></div><button class="text-button" id="cancelPromotion">先不走这步</button></dialog>
+  <dialog id="newDialog" aria-labelledby="newTitle"><div class="section-label">重新集结</div><h2 id="newTitle">开始一盘新的对局？</h2><p>当前对局会结束，双方棋子回到起点。</p><div class="dialog-actions"><button id="cancelNew">继续这盘</button><button class="primary" id="confirmNew">开始新对局</button></div></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <noscript>请开启浏览器 JavaScript，才能开始机甲棋战。</noscript>
+</body>
+</html>
