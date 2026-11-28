@@ -8,8 +8,8 @@
   <meta name="description" content="驾驶飞行战甲，算出两位数加减法，发射能量炮击退怪兽。">
   <title>天空战甲 · 心算出击</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%230a1429'/%3E%3Cpath d='M20 6 34 31 20 25 6 31Z' fill='%2379e4ff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="game.js"></script>
+  <link rel="stylesheet" href="style.css?v=armor8-r1">
+  <script type="module" src="game.js?v=armor8-r1"></script>
 </head>
 <body>
   <main class="app">
@@ -29,6 +29,7 @@
           </div>
           <div class="flight-overlay" id="flightOverlay"><div class="overlay-emblem" aria-hidden="true">✦</div><span class="overlay-kicker" id="overlayKicker">PILOT, READY?</span><h2 id="overlayTitle">战甲就位，等你指挥</h2><p id="overlayText">算出答案，选择航道。每答对一题，发射一束能量炮！</p><button id="overlayButton" class="launch-button">启动战甲 <span>↗</span></button></div>
           <div id="impactText" class="impact-text" aria-hidden="true"></div>
+          <div id="ultimateBanner" class="ultimate-banner" hidden role="status"><small>FINAL STRIKE · 终极能量</small><strong id="ultimateName">苍穹破空炮</strong></div>
         </div>
         <div class="flight-footer"><div class="feedback" id="feedback" aria-live="polite">不赶时间，想清楚再出击。</div><button id="explainButton" disabled>✧ 拆开算一算</button></div>
         <div class="mission-track" id="missionTrack" aria-label="任务完成进度"></div>
@@ -36,14 +37,15 @@
       </section>
       <aside class="sidebar">
         <section class="panel config-panel"><div class="panel-heading"><span>01 / 飞行计划</span><small id="configNote">起飞前选择</small></div><fieldset id="configFields"><legend class="sr-only">选择数学难度和运算</legend><label class="setting-label" for="difficulty">练习难度</label><select id="difficulty"><option value="basic">轻松巡航 · 不进退位</option><option value="advanced">能量突破 · 进退位</option></select><div class="setting-label">运算方式</div><div class="operation-buttons" role="group" aria-label="运算方式"><button data-operation="mixed" aria-pressed="true">混合</button><button data-operation="add" aria-pressed="false">加法 ＋</button><button data-operation="subtract" aria-pressed="false">减法 −</button></div></fieldset><div class="mission-tip"><span>10</span><p>题完成一次任务<br><small>没有倒计时，算准再发射</small></p></div><button id="restartButton" class="secondary-button">开始新任务 ↗</button></section>
-        <section class="panel armor-panel"><div class="panel-heading"><span>02 / 战甲机库</span><small id="armorCount">1 / 3 已解锁</small></div><div class="armor-list" id="armorList"></div><div class="unlock-track"><div><span id="unlockText">再答对 20 题，解锁烈阳战甲</span><strong id="unlockCount">0 / 20</strong></div><div class="unlock-bar"><i id="unlockFill"></i></div></div></section>
+        <section class="panel armor-panel"><div class="panel-heading"><span>02 / 战甲机库</span><small id="armorCount">1 / 8 已解锁</small></div><div class="armor-list" id="armorList"></div><p class="armor-skill" id="armorSkill">必杀 · 苍穹破空炮</p><button id="hangerButton" class="hanger-button">展开全部 8 套战甲 ↗</button><div class="unlock-track"><div><span id="unlockText">再答对 10 题，解锁雷霆战甲</span><strong id="unlockCount">0 / 10</strong></div><div class="unlock-bar"><i id="unlockFill"></i></div></div></section>
         <section class="panel report-panel"><div class="panel-heading"><span>03 / 本次战报</span><span class="report-star">✦</span></div><div class="report-numbers"><div><strong id="cleanCount">0</strong><span>首次答对</span></div><div><strong id="comboCount">0</strong><span>当前连击</span></div><div><strong id="bestStars">☆☆☆</strong><span>本航线最佳</span></div></div><p id="reportNote">每一次认真思考，都在为战甲充能。</p></section>
         <p id="saveNote" class="save-note">进度只保存在这台设备，不用登录。</p>
       </aside>
     </div>
     <footer><span>电脑：点击答案，或按 1 / 2 / 3；方向键选航道，Enter 发射。</span><span>平板、手机：直接点空中的答案。</span></footer>
   </main>
-  <dialog id="helpDialog" aria-labelledby="helpTitle"><div class="dialog-top"><span class="eyebrow">飞行员入门手册</span><button id="closeHelp" aria-label="关闭说明">✕</button></div><h2 id="helpTitle">用心算，给战甲充能</h2><div class="help-step"><b>01</b><div><h3>看清题目</h3><p>两个数都是两位数，答案在 0–99 以内。先练不进退位，再试试进位加法和退位减法。</p></div></div><div class="help-step"><b>02</b><div><h3>选答案，战甲就会飞过去</h3><p>点空中正确的数字，或按键盘 1、2、3。方向键也能切换航道，按 Enter 出击。答对后能量炮会命中怪兽！</p></div></div><div class="help-step"><b>03</b><div><h3>算准十题，完成任务</h3><p>没有倒计时，也不会因为想得慢而损失生命。答错留在原题，看看计算提示再试；算对才推进。</p></div></div><div class="help-extra"><strong>战甲靠练习解锁</strong><p>累计答对 20 题解锁烈阳战甲，50 题解锁星云战甲。每次任务首次答对 9–10 题获得三星，6–8 题二星，其余一星。提示随时可看。</p><p>当前任务和战甲进度存在这台设备。离开页面会自动暂停，回来后点“继续飞行”。</p></div><button id="understoodButton" class="launch-button">明白啦，准备出击 ↗</button></dialog>
+  <dialog id="helpDialog" aria-labelledby="helpTitle"><div class="dialog-top"><span class="eyebrow">飞行员入门手册</span><button id="closeHelp" aria-label="关闭说明">✕</button></div><h2 id="helpTitle">用心算，给战甲充能</h2><div class="help-step"><b>01</b><div><h3>看清题目</h3><p>两个数都是两位数，答案在 0–99 以内。先练不进退位，再试试进位加法和退位减法。</p></div></div><div class="help-step"><b>02</b><div><h3>选答案，战甲就会飞过去</h3><p>点空中正确的数字，或按键盘 1、2、3。方向键也能切换航道，按 Enter 出击。答对后怪兽后退、护盾碎裂！第十题答对，会释放当前战甲的专属大招。</p></div></div><div class="help-step"><b>03</b><div><h3>算准十题，完成任务</h3><p>没有倒计时，也不会因为想得慢而损失生命。答错留在原题，看看计算提示再试；算对才推进。</p></div></div><div class="help-extra"><strong>八套战甲，各有必杀</strong><p>初始苍穹战甲；累计答对 10 题解锁雷霆，20 题烈阳，30 题冰锋，40 题赤龙，50 题星云，70 题幻影，100 题星耀。旧战甲和已有进度继续保留。</p><p>每次任务首次答对 9–10 题获得三星，6–8 题二星，其余一星。提示随时可看。当前任务只存在这台设备，离开页面自动暂停。</p></div><button id="understoodButton" class="launch-button">明白啦，准备出击 ↗</button></dialog>
+  <dialog id="armorDialog" aria-labelledby="armorTitle"><div class="dialog-top"><span class="eyebrow">ARMOR COLLECTION / 战甲总装库</span><button id="closeArmor" aria-label="关闭战甲机库">✕</button></div><h2 id="armorTitle">八种战甲，八种终极能量</h2><p id="galleryProgress">累计答对题目，解锁新战甲。</p><div class="armor-gallery" id="armorGallery" role="group" aria-label="全部八套战甲"></div><p class="gallery-note">点已解锁的战甲装备。最后一题答对时，自动释放这套战甲的专属大招。</p></dialog>
   <dialog id="restartDialog" aria-labelledby="restartTitle"><span class="eyebrow">重新集结</span><h2 id="restartTitle">返回基地，重新选任务？</h2><p>本次 10 题任务会重新开始。已经答对的累计题数和解锁战甲会保留。</p><div class="dialog-actions"><button id="cancelRestart">继续当前任务</button><button id="confirmRestart" class="launch-button">返回基地</button></div></dialog>
   <noscript>开启浏览器 JavaScript 后即可驾驶战甲。</noscript>
 </body>

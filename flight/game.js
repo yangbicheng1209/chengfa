@@ -1,23 +1,21 @@
 import { generateQuestion, explainQuestion, MODES } from './math.js';
-import { FlightScene } from './scene.js';
-import { FlightSounds } from './sounds.js';
+import { FlightScene } from './scene.js?v=armor8-r1';
+import { FlightSounds } from './sounds.js?v=armor8-r1';
+import { ARMORS, armorById, armorBadge } from './armors.js?v=armor8-r1';
 
 const $ = id => document.getElementById(id);
 const KEY = 'flight-math-v1';
-const ARMORS = [
-  {id:'sky',name:'苍穹战甲',note:'蓝金双翼 · 初始战甲',need:0,body:'#4eafdc',accent:'#f6d292'},
-  {id:'solar',name:'烈阳战甲',note:'红银推进 · 20 题解锁',need:20,body:'#e66d6b',accent:'#e8f0f7'},
-  {id:'nova',name:'星云战甲',note:'紫金引擎 · 50 题解锁',need:50,body:'#9c87ed',accent:'#ffdc8a'}
-];
+const FINISHER_MS = 2200;
 const operationNames = {mixed:'加减混合',add:'加法练习',subtract:'减法练习'};
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;};
 const stats={total:0,daily:{date:today(),n:0},stars:{},armor:'sky',difficulty:'basic',operation:'mixed',sound:true};
-const state={phase:'ready',resumePhase:'playing',question:null,done:0,clean:0,combo:0,failed:[],solved:false,lane:1,timer:null,previousKey:'',helpResume:false};
+const state={phase:'ready',resumePhase:'playing',question:null,done:0,clean:0,combo:0,failed:[],solved:false,lane:1,timer:null,deadline:0,remaining:650,replayUltimate:false,castArmor:null,previousKey:'',helpResume:false};
 const scene=new FlightScene($('flightCanvas'));
 const number=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
-const active=()=>['playing','resolving','paused'].includes(state.phase);
+const active=()=>['playing','resolving','ultimate','paused'].includes(state.phase);
+const casting=()=>state.phase==='ultimate'||(state.phase==='paused'&&state.resumePhase==='ultimate');
 const trackKey=()=>`${stats.difficulty}-${stats.operation}`;
-const selectedArmor=()=>ARMORS.find(a=>a.id===stats.armor)||ARMORS[0];
+const selectedArmor=()=>armorById(stats.armor);
 
 function validQuestion(q) {
   if(!q||!number(q.a,10,99)||!number(q.b,10,99)||!['+','-'].includes(q.op))return false;
@@ -43,38 +41,43 @@ function restore() {
       state.question.key=`${s.question.a}${s.question.op}${s.question.b}`;
       state.previousKey=state.question.key;state.solved=s.solved;
       state.failed=Array.isArray(s.failed)?[...new Set(s.failed.filter(v=>state.question.choices.includes(v)&&v!==state.question.answer))]:[];
-      state.phase='paused';state.resumePhase=s.solved?'resolving':'playing';
+      state.phase='paused';state.resumePhase=s.solved?(s.done===10?'ultimate':'resolving'):'playing';
+      state.remaining=s.solved&&s.done===10?FINISHER_MS:Number.isFinite(s.remaining)&&s.remaining>=0&&s.remaining<=650?s.remaining:650;
+      state.replayUltimate=s.solved&&s.done===10;
+      state.castArmor=ARMORS.some(a=>a.id===s.castArmor&&stats.total>=a.need)?s.castArmor:stats.armor;
     }
   }catch{ /* A damaged or unavailable save never prevents a fresh flight. */ }
 }
 function save() {
-  const session=active()?{done:state.done,clean:state.clean,combo:state.combo,question:state.question,solved:state.solved,failed:state.failed}:null;
+  const session=active()?{done:state.done,clean:state.clean,combo:state.combo,question:state.question,solved:state.solved,failed:state.failed,remaining:state.remaining,castArmor:state.castArmor}:null;
   try{localStorage.setItem(KEY,JSON.stringify({...stats,session}));}
   catch{$('saveNote').textContent='浏览器未允许保存；可以在当前页面继续飞行。';}
 }
-function stopTimer(){clearTimeout(state.timer);state.timer=null;}
+function stopTimer(){clearTimeout(state.timer);state.timer=null;state.deadline=0;}
+function scheduleAdvance(delay){stopTimer();state.remaining=delay;state.deadline=performance.now()+delay;state.timer=setTimeout(()=>{state.timer=null;state.remaining=0;advance();},delay);}
 function sound(kind) {
   if(!stats.sound)return;FlightSounds.enable();
-  if(kind==='wrong')FlightSounds.retry();else if(kind==='win')FlightSounds.victory();else if(kind==='start')FlightSounds.ready();else FlightSounds.fire(stats.armor);
-}
-function badge(armor) {
-  return `<svg viewBox="0 0 44 52" aria-hidden="true"><path d="M3 16 15 21 11 36 1 31Z M41 16 29 21 33 36 43 31Z" fill="${armor.body}" stroke="#142b46" stroke-width="2"/><path d="m15 7 7-5 7 5-1 13H16Z" fill="${armor.accent}" stroke="#183249" stroke-width="2"/><path d="m16 11 6 3 6-3-1 6H17Z" fill="#183249"/><path d="m14 21 8-3 8 3 2 17-10 5-10-5Z" fill="${armor.body}" stroke="#183249" stroke-width="2"/><path d="m22 23 6 7-6 5-6-5Z" fill="${armor.accent}"/><path d="m13 37 8 4-1 9H9Z M31 37 35 50H24l-1-9Z" fill="${armor.accent}" stroke="#183249" stroke-width="2"/></svg>`;
+  if(kind==='wrong')FlightSounds.retry();else if(kind==='ultimate')FlightSounds.ultimate(state.castArmor||stats.armor);else if(kind==='win')FlightSounds.victory();else if(kind==='start')FlightSounds.ready();else FlightSounds.fire(stats.armor);
 }
 function renderArmors() {
-  const fragment=document.createDocumentFragment();
-  for(const armor of ARMORS){
-    const unlocked=stats.total>=armor.need,b=document.createElement('button');b.type='button';b.className='armor-card';b.disabled=!unlocked;b.setAttribute('aria-pressed',String(stats.armor===armor.id));
+  const createCard=armor=>{
+    const unlocked=stats.total>=armor.need,b=document.createElement('button');b.type='button';b.className='armor-card';b.setAttribute('aria-pressed',String(stats.armor===armor.id));
+    b.disabled=!unlocked||casting();
     b.setAttribute('aria-label',`${armor.name}，${unlocked?(stats.armor===armor.id?'已装备':'点击装备'):`累计 ${armor.need} 题解锁`}`);
-    b.innerHTML=`<span class="armor-icon">${badge(armor)}</span><span><strong>${armor.name}</strong><small>${armor.note}</small></span><span class="armor-state">${!unlocked?'未解锁':stats.armor===armor.id?'已装备':'装备'}</span>`;
-    b.addEventListener('click',()=>{stats.armor=armor.id;renderArmors();syncScene();save();});fragment.append(b);
-  }
-  $('armorList').replaceChildren(fragment);$('armorCount').textContent=`${ARMORS.filter(a=>stats.total>=a.need).length} / 3 已解锁`;
+    b.innerHTML=`<span class="armor-icon">${armorBadge(armor)}</span><span><strong>${armor.name}</strong><small>${armor.note}</small></span><span class="armor-state">${!unlocked?`${armor.need} 题解锁`:stats.armor===armor.id?'已装备':casting()?'大招中':'装备'}</span>`;
+    b.addEventListener('click',()=>{if(casting())return;stats.armor=armor.id;renderArmors();syncScene();save();if($('armorDialog').open)$('armorDialog').close();});return b;
+  };
+  for(const id of ['armorList','armorGallery']){const fragment=document.createDocumentFragment();ARMORS.forEach(a=>fragment.append(createCard(a)));$(id).replaceChildren(fragment);}
+  $('armorCount').textContent=`${ARMORS.filter(a=>stats.total>=a.need).length} / ${ARMORS.length} 已解锁`;
+  $('armorSkill').textContent=`必杀 · ${selectedArmor().ultimate}`;
+  $('galleryProgress').textContent=`已解锁 ${ARMORS.filter(a=>stats.total>=a.need).length} / ${ARMORS.length} 套 · 累计答对 ${stats.total} 题`;
   const next=ARMORS.find(a=>stats.total<a.need);
   $('unlockText').textContent=next?`再答对 ${next.need-stats.total} 题，解锁${next.name}`:'全部战甲已解锁，继续出击！';
-  $('unlockCount').textContent=next?`${stats.total} / ${next.need}`:'3 / 3';$('unlockFill').style.width=(next?Math.min(100,stats.total/next.need*100):100)+'%';
+  $('unlockCount').textContent=next?`${stats.total} / ${next.need}`:`${ARMORS.length} / ${ARMORS.length}`;$('unlockFill').style.width=(next?Math.min(100,stats.total/next.need*100):100)+'%';
 }
 function syncScene() {
-  scene.setState({phase:state.phase==='complete'?'victory':state.phase==='resolving'?'hit':state.phase==='ready'?'idle':'playing',armor:stats.armor,lane:state.lane,progress:state.done});
+  const phase=state.phase==='paused'?state.resumePhase:state.phase;
+  scene.setState({phase:phase==='complete'?'victory':phase==='ultimate'?'ultimate':phase==='resolving'?'hit':phase==='ready'?'idle':'playing',armor:phase==='ultimate'?(state.castArmor||stats.armor):stats.armor,lane:state.lane,progress:state.done});
   scene.setPaused(state.phase==='paused'||document.hidden);
 }
 function renderOverlay() {
@@ -104,6 +107,8 @@ function renderQuestion() {
     button.setAttribute('aria-label',q?`航道 ${lane+1}，答案 ${value}${state.failed.includes(value)?'，再试其他答案':''}`:`航道 ${lane+1}`);
   }
   $('explainButton').disabled=!q||!active();
+  $('sky').classList.toggle('finishing',casting());$('ultimateBanner').hidden=!casting();
+  $('ultimateName').textContent=armorById(state.castArmor||stats.armor).ultimate;
 }
 function renderStats() {
   $('totalCount').innerHTML=`${stats.total} <em>题</em>`;$('roundLabel').textContent=`${state.done} / 10`;
@@ -113,7 +118,7 @@ function renderStats() {
   $('missionLabel').textContent=state.phase==='ready'?'苍穹基地 · 任务待命':`${MODES.find(m=>m.id===stats.difficulty).title} · ${operationNames[stats.operation]}`;
   $('difficulty').value=stats.difficulty;$('configFields').disabled=active();$('configNote').textContent=active()?'任务中，设置已锁定':'起飞前选择';
   document.querySelectorAll('[data-operation]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.operation===stats.operation)));
-  $('pauseButton').disabled=!['playing','resolving'].includes(state.phase);
+  $('pauseButton').disabled=!['playing','resolving','ultimate'].includes(state.phase);
   $('soundButton').setAttribute('aria-pressed',String(stats.sound));$('soundButton').textContent='♪ 声音'+(stats.sound?'开':'关');
   $('restartButton').textContent=active()?'返回基地，重选任务':'选择新任务 ↗';
   $('missionTrack').replaceChildren();for(let i=0;i<10;i++){const dot=document.createElement('span');dot.className=i<state.done?'done':i===state.done&&active()?'current':'';$('missionTrack').append(dot);}
@@ -131,7 +136,7 @@ function nextQuestion() {
   feedback('算好再选择航道，答对就能量出击。');render();save();
 }
 function begin() {
-  stopTimer();state.done=0;state.clean=0;state.combo=0;state.failed=[];state.solved=false;state.previousKey='';state.question=null;state.lane=1;
+  stopTimer();scene.cancelEffects();state.done=0;state.clean=0;state.combo=0;state.failed=[];state.solved=false;state.previousKey='';state.question=null;state.lane=1;state.replayUltimate=false;state.castArmor=null;
   nextQuestion();sound('start');
 }
 function finishMission() {
@@ -140,7 +145,7 @@ function finishMission() {
   feedback('10 次能量命中！你用心算守护了天空。','good');$('reportNote').textContent=`本次完成 10 题，首次答对 ${state.clean} 题，获得 ${stars} 颗星。`;
   $('calculationPanel').hidden=true;render();save();sound('win');
 }
-function advance(){if(state.phase!=='resolving')return;state.done===10?finishMission():nextQuestion();}
+function advance(){if(!['resolving','ultimate'].includes(state.phase))return;state.done===10?finishMission():nextQuestion();}
 function submit(lane) {
   if(state.phase!=='playing'||!state.question)return;const answer=state.question.choices[lane];
   if(state.failed.includes(answer))return;state.lane=lane;
@@ -148,25 +153,32 @@ function submit(lane) {
     state.failed.push(answer);state.combo=0;scene.fire(false,lane);sound('wrong');
     feedback('这束能量还没对准。看看下面的拆分提示，再试试！','retry');showExplanation();render();save();return;
   }
-  state.phase='resolving';state.solved=true;state.done++;stats.total++;
+  state.solved=true;state.done++;stats.total++;
+  state.phase=state.done===10?'ultimate':'resolving';if(state.phase==='ultimate')state.castArmor=stats.armor;
   if(!state.failed.length){state.clean++;state.combo++;}
   if(stats.daily.date!==today())stats.daily={date:today(),n:0};stats.daily.n++;
   const unlocked=ARMORS.find(a=>a.need===stats.total&&a.need>0);
   feedback(unlocked?`能量命中！${unlocked.name}已解锁，可以在机库装备。`:state.combo>=3?`能量命中！连续 ${state.combo} 题首次答对！`:'能量命中！护盾削弱，继续出击。','good');
-  $('impactText').textContent=unlocked?'新战甲解锁！':state.combo>=3?`${state.combo} 连击！`:'能量命中！';
+  if(state.phase==='ultimate'){feedback(`最后一击！${selectedArmor().ultimate}，能量全开！`,'good');$('calculationPanel').hidden=true;}
+  $('impactText').textContent=state.phase==='ultimate'?'终极能量，解放！':unlocked?'新战甲解锁！':state.combo>=3?`${state.combo} 连击！`:'护盾碎裂！';
   $('impactText').classList.remove('visible');void $('impactText').offsetWidth;$('impactText').classList.add('visible');
-  render();scene.fire(true,lane);sound('correct');save();state.timer=setTimeout(advance,650);
+  render();
+  if(state.phase==='ultimate'){scene.ultimate(lane);sound('ultimate');scheduleAdvance(FINISHER_MS);}
+  else{scene.fire(true,lane);sound('correct');scheduleAdvance(650);}
+  save();
 }
 function pause() {
-  if(!['playing','resolving'].includes(state.phase))return;
-  state.resumePhase=state.phase;stopTimer();state.phase='paused';FlightSounds.stop();render();save();
+  if(!['playing','resolving','ultimate'].includes(state.phase))return;
+  state.resumePhase=state.phase;if(state.timer!==null)state.remaining=Math.max(0,state.deadline-performance.now());stopTimer();state.phase='paused';FlightSounds.stop();render();save();
 }
 function resume() {
-  if(state.phase!=='paused')return;state.phase=state.solved?'resolving':'playing';render();
-  if(state.phase==='resolving')state.timer=setTimeout(advance,350);save();
+  if(state.phase!=='paused')return;state.phase=state.solved?(state.done===10?'ultimate':'resolving'):'playing';render();
+  if(state.phase==='ultimate'&&state.replayUltimate){state.replayUltimate=false;scene.ultimate(state.lane);sound('ultimate');scheduleAdvance(FINISHER_MS);}
+  else if(['resolving','ultimate'].includes(state.phase))scheduleAdvance(state.remaining);
+  save();
 }
 function base() {
-  stopTimer();state.phase='ready';state.question=null;state.done=0;state.clean=0;state.combo=0;state.failed=[];state.solved=false;state.lane=1;
+  stopTimer();scene.cancelEffects();state.phase='ready';state.question=null;state.done=0;state.clean=0;state.combo=0;state.failed=[];state.solved=false;state.lane=1;state.replayUltimate=false;state.castArmor=null;
   FlightSounds.stop();$('calculationPanel').hidden=true;$('reportNote').textContent='每一次认真思考，都在为战甲充能。';
   feedback('不赶时间，想清楚再出击。');render();save();
 }
@@ -182,11 +194,14 @@ $('difficulty').addEventListener('change',()=>{stats.difficulty=$('difficulty').
 document.querySelectorAll('[data-operation]').forEach(b=>b.addEventListener('click',()=>{if(active())return;stats.operation=b.dataset.operation;if(state.phase==='complete')base();else{renderStats();save();}}));
 $('soundButton').addEventListener('click',()=>{stats.sound=!stats.sound;if(stats.sound)sound('start');else FlightSounds.disable();renderStats();save();});
 $('explainButton').addEventListener('click',showExplanation);$('closeExplanation').addEventListener('click',()=>$('calculationPanel').hidden=true);
-$('helpButton').addEventListener('click',()=>{state.helpResume=['playing','resolving'].includes(state.phase);pause();$('helpDialog').showModal();});
+$('helpButton').addEventListener('click',()=>{state.helpResume=['playing','resolving','ultimate'].includes(state.phase);pause();$('helpDialog').showModal();});
+$('hangerButton').addEventListener('click',()=>{state.helpResume=['playing','resolving','ultimate'].includes(state.phase);pause();$('armorDialog').showModal();});
+$('closeArmor').addEventListener('click',()=>$('armorDialog').close());
+$('armorDialog').addEventListener('close',()=>{if(state.helpResume){state.helpResume=false;resume();}});
 for(const id of ['closeHelp','understoodButton'])$(id).addEventListener('click',()=>$('helpDialog').close());
 $('helpDialog').addEventListener('close',()=>{if(state.helpResume){state.helpResume=false;resume();}});
 document.addEventListener('keydown',event=>{
-  if(event.repeat||event.ctrlKey||event.metaKey||event.altKey||$('helpDialog').open||$('restartDialog').open||['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName)||event.target.isContentEditable)return;
+  if(event.repeat||event.ctrlKey||event.metaKey||event.altKey||$('helpDialog').open||$('restartDialog').open||$('armorDialog').open||['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName)||event.target.isContentEditable)return;
   if(state.phase!=='playing')return;
   if(['1','2','3'].includes(event.key)){event.preventDefault();submit(Number(event.key)-1);return;}
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){

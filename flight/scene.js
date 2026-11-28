@@ -1,14 +1,11 @@
 /* Original Canvas artwork and flight effects. No images or network required. */
+import { armorById, drawArmor } from './armors.js?v=armor8-r1';
+
 const WIDTH = 1000;
 const HEIGHT = 500;
 const LANES = [150, 250, 350];
 // Speed up the scenery, not the maths or the hero's gentle hovering rhythm.
 const FLIGHT_SPEED = 2.8;
-const PALETTES = {
-  sky: { main:'#258ff4', light:'#98dcff', dark:'#17487d', trim:'#ffd36f', core:'#b8fbff', jet:'#47ddff' },
-  solar: { main:'#ef5a63', light:'#f3f8ff', dark:'#7e2948', trim:'#ffd68b', core:'#a2f4ff', jet:'#ffb46d' },
-  nova: { main:'#9c72ed', light:'#e0c7ff', dark:'#513a82', trim:'#ffe698', core:'#e0ffff', jet:'#ae9aff' }
-};
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 function polygon(ctx, points, fill, stroke = null, lineWidth = 2) {
@@ -25,20 +22,16 @@ function ellipse(ctx, x, y, rx, ry, fill, stroke = null, lineWidth = 2) {
   if (stroke) { ctx.strokeStyle=stroke; ctx.lineWidth=lineWidth; ctx.stroke(); }
 }
 
-function rounded(ctx, x, y, w, h, r, fill, stroke = null, lineWidth = 2) {
-  ctx.beginPath();
-  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
-  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
-  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
-  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y);
-  ctx.closePath();
-  if (fill) { ctx.fillStyle=fill; ctx.fill(); }
-  if (stroke) { ctx.strokeStyle=stroke; ctx.lineWidth=lineWidth; ctx.stroke(); }
-}
-
 function line(ctx, points, stroke, lineWidth = 2) {
   ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
   ctx.strokeStyle=stroke; ctx.lineWidth=lineWidth; ctx.stroke();
+}
+
+function star(ctx,x,y,r,color,points=5,angle=-Math.PI/2) {
+  polygon(ctx,Array.from({length:points*2},(_,i)=>{
+    const a=angle+i*Math.PI/points, radius=i%2?r*.43:r;
+    return [x+Math.cos(a)*radius,y+Math.sin(a)*radius];
+  }),color);
 }
 
 export class FlightScene {
@@ -48,6 +41,7 @@ export class FlightScene {
     this.y=LANES[1]; this.time=0; this.effectTime=0; this.lastTime=null;
     this.paused=false; this.destroyed=false; this.raf=null; this.shots=[]; this.particles=[];
     this.victoryBurst=false; this.flash=0; this.shake=0;
+    this.hit=null;this.shards=[];this.finisher=null;this.monsterGone=false;
     this.motionQuery=typeof window!=='undefined'&&window.matchMedia?window.matchMedia('(prefers-reduced-motion: reduce)'):null;
     this.reduced=!!this.motionQuery?.matches;
     this.motionListener=event=>{this.reduced=event.matches;this.lastTime=null;this.draw();this.start();};
@@ -66,12 +60,14 @@ export class FlightScene {
 
   setState(next = {}) {
     if(this.destroyed)return;
-    const prior=this.state.phase;
-    if(['idle','playing','hit','wrong','victory'].includes(next.phase))this.state.phase=next.phase;
-    if(next.armor!==undefined)this.state.armor=PALETTES[next.armor]?next.armor:'sky';
+    const prior=this.state.phase,priorProgress=this.state.progress;
+    if(['idle','playing','hit','wrong','ultimate','victory'].includes(next.phase))this.state.phase=next.phase;
+    if(next.armor!==undefined)this.state.armor=armorById(next.armor).id;
     if(Number.isFinite(next.lane))this.state.lane=clamp(Math.round(next.lane),0,2);
     if(Number.isFinite(next.progress))this.state.progress=clamp(next.progress,0,10);
+    if(this.state.phase==='idle'||this.state.progress<priorProgress||(['ultimate','victory'].includes(prior)&&this.state.phase==='playing'))this.cancelEffects();
     if(this.state.phase==='victory'&&prior!=='victory'){
+      this.finisher=null;this.hit=null;this.shots=[];this.shards=[];this.flash=0;this.shake=0;this.monsterGone=true;
       this.victoryBurst=true;this.burst(850,250,'#e7d4ff',46);this.burst(850,250,'#75f5ff',26);
     }
     if(prior==='victory'&&this.state.phase!=='victory'){
@@ -82,13 +78,29 @@ export class FlightScene {
   }
 
   fire(correct, lane = this.state.lane) {
-    if(this.destroyed)return;
+    if(this.destroyed||this.finisher)return;
     this.state.lane=clamp(Math.round(Number(lane)||0),0,2);
     if(this.reduced)this.y=LANES[this.state.lane];
     this.shots.push({correct:!!correct,lane:this.state.lane,age:0,impacted:false});
     // More than a few concurrent effects add no useful feedback.
     this.shots=this.shots.slice(-4);
     this.start();
+  }
+
+  ultimate(lane = this.state.lane) {
+    if(this.destroyed)return;
+    this.cancelEffects();
+    this.state.phase='ultimate';this.state.lane=clamp(Math.round(Number(lane)||0),0,2);
+    if(this.reduced)this.y=LANES[this.state.lane];
+    this.finisher={age:0,armor:this.state.armor,lane:this.state.lane,impacted:false,shattered:false};
+    this.lastTime=null;this.draw();this.start();
+  }
+
+  cancelEffects() {
+    this.shots=[];this.particles=[];this.shards=[];this.hit=null;this.finisher=null;
+    this.flash=0;this.shake=0;this.victoryBurst=false;this.monsterGone=false;
+    if(this.reduced&&this.raf!==null){cancelAnimationFrame(this.raf);this.raf=null;this.lastTime=null;}
+    if(!this.destroyed){this.draw();this.start();}
   }
 
   setPaused(paused) {
@@ -113,7 +125,7 @@ export class FlightScene {
 
   start() {
     if(this.destroyed||this.paused||!this.ctx||this.raf!==null)return;
-    if(this.reduced&&!this.shots.length&&!this.particles.length){this.draw();return;}
+    if(this.reduced&&!this.shots.length&&!this.particles.length&&!this.shards.length&&!this.hit&&!this.finisher){this.draw();return;}
     this.raf=requestAnimationFrame(this._tick);
   }
 
@@ -127,29 +139,63 @@ export class FlightScene {
     const targetY=LANES[this.state.lane];
     this.y=this.reduced?targetY:this.y+(targetY-this.y)*(1-Math.exp(-dt*18));
     this.flash=Math.max(0,this.flash-dt*3.5);this.shake=Math.max(0,this.shake-dt*22);
+    if(this.hit){this.hit.age+=dt;if(this.hit.age>=this.hit.duration)this.hit=null;}
     for(const shot of this.shots){
       shot.age+=dt;
       if(shot.age>=.20&&!shot.impacted){
         shot.impacted=true;
-        if(shot.correct){this.flash=.52;this.shake=this.reduced?0:2.6;this.burst(842,250,'#d0faff',16);this.burst(842,250,'#b39aff',12);}
+        if(shot.correct){
+          this.hit={age:0,duration:.35,strong:false};this.flash=.32;this.shake=this.reduced?0:3.6;
+          this.burst(842,250,'#fff3d2',20);this.burst(842,250,'#a7efff',13);this.shieldShards(8,.34);
+        }
         else this.burst(655,LANES[shot.lane],'#ffcc86',7);
       }
     }
     this.shots=this.shots.filter(shot=>shot.age<.60);
+    if(this.finisher){
+      const finisher=this.finisher;finisher.age+=dt;
+      const colors=armorById(finisher.armor).palette;
+      if(finisher.age>=1.08&&!finisher.impacted){
+        finisher.impacted=true;this.hit={age:0,duration:.5,strong:true};
+        this.flash=.38;this.shake=this.reduced?0:4.5;
+        this.burst(850,250,colors.core,28,{life:.6,speed:180,shape:'star'});this.shieldShards(15,.55);
+      }
+      if(finisher.age>=1.35&&!finisher.shattered){
+        finisher.shattered=true;this.monsterGone=true;
+        this.burst(850,250,colors.trim,42,{life:.65,speed:230,shape:'star'});
+        this.burst(850,250,colors.jet,34,{life:.65,speed:180,shape:'diamond'});this.shieldShards(18,.6);
+      }
+      if(finisher.age>=2.2){
+        this.finisher=null;this.hit=null;this.shots=[];this.particles=[];this.shards=[];
+        this.flash=0;this.shake=0;this.monsterGone=true;
+      }
+    }
     for(const p of this.particles){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=dt*14;}
     this.particles=this.particles.filter(p=>p.life>0);
+    for(const shard of this.shards){shard.life-=dt;shard.x+=shard.vx*dt;shard.y+=shard.vy*dt;if(!this.reduced)shard.angle+=dt*shard.spin;}
+    this.shards=this.shards.filter(shard=>shard.life>0);
     this.draw();
-    if(!this.reduced||this.shots.length||this.particles.length)this.start();
+    if(!this.reduced||this.shots.length||this.particles.length||this.shards.length||this.hit||this.finisher)this.start();
     else this.lastTime=null;
   }
 
-  burst(x,y,color,count) {
+  burst(x,y,color,count,options={}) {
     for(let i=0;i<count;i++){
       const angle=Math.PI*2*i/count+Math.random()*.4;
-      const speed=32+Math.random()*105;
-      this.particles.push({x,y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:.22+Math.random()*.18,maxLife:.4,color,r:1.6+Math.random()*2.7});
+      const speed=options.speed||32+Math.random()*105;
+      const life=options.life||.22+Math.random()*.18;
+      const move=this.reduced ? .08 : 1;
+      this.particles.push({x,y,vx:Math.cos(angle)*speed*move,vy:Math.sin(angle)*speed*move,life,maxLife:life,color,r:options.shape?3+Math.random()*5:1.6+Math.random()*2.7,shape:options.shape||'dot'});
     }
-    this.particles=this.particles.slice(-120);
+    this.particles=this.particles.slice(-180);
+  }
+
+  shieldShards(count,duration) {
+    for(let i=0;i<count;i++){
+      const angle=Math.PI*2*i/count+.3,move=this.reduced ? .08 : 1;
+      this.shards.push({x:850+Math.cos(angle)*92,y:250+Math.sin(angle)*102,vx:Math.cos(angle)*(90+i%3*32)*move,vy:Math.sin(angle)*(85+i%4*21)*move,angle,spin:i%2?4:-4,life:duration,maxLife:duration,r:7+i%3*3});
+    }
+    this.shards=this.shards.slice(-50);
   }
 
   drawSky(ctx) {
@@ -222,63 +268,33 @@ export class FlightScene {
   }
 
   drawHero(ctx) {
-    const c=PALETTES[this.state.armor];
+    const c=armorById(this.state.armor).palette;
     const bob=this.reduced?0:Math.sin(this.time*3.3)*4;
-    const lean=clamp((LANES[this.state.lane]-this.y)*.0015,-.13,.13);
+    const lean=this.reduced?0:clamp((LANES[this.state.lane]-this.y)*.0015,-.13,.13);
+    const charge=this.finisher?Math.min(1,this.finisher.age/.55)*clamp((2.2-this.finisher.age)/.45,0,1):0;
     ctx.save();ctx.translate(190,this.y+bob);
     ctx.scale(1,Math.min(1,this.scaleX/this.scaleY));ctx.rotate(lean);
     const pulse=this.reduced?1:1+Math.sin(this.time*34)*.1;
-    // Twin jets remain behind the backpack and never obscure the math gates.
     for(const y of [-18,22]){
-      const flame=ctx.createLinearGradient(-215,y,-27,y);
+      const length=215+charge*55;
+      const flame=ctx.createLinearGradient(-length,y,-27,y);
       flame.addColorStop(0,c.jet+'00');flame.addColorStop(.45,c.jet+'a0');flame.addColorStop(.79,c.jet);flame.addColorStop(1,'#f1ffff');
-      polygon(ctx,[[-31,y-10],[-215*pulse,y-2],[-155*pulse,y+4],[-38,y+11]],flame);
-      polygon(ctx,[[-33,y-5],[-142*pulse,y],[-34,y+6]],'#efffffee');
+      polygon(ctx,[[-31,y-10-charge*4],[-length*pulse,y-2],[-155*pulse,y+4],[-38,y+11+charge*4]],flame);
+      polygon(ctx,[[-33,y-5],[-(142+charge*28)*pulse,y],[-34,y+6]],'#efffffee');
     }
-    // Swept wings and angular blue/red/amber armor make the silhouette unmistakably humanoid.
-    polygon(ctx,[[-21,-29],[-67,-69],[-83,-62],[-56,-15],[-29,3]],c.dark,'#09283c',3);
-    polygon(ctx,[[-22,-23],[-62,-57],[-66,-46],[-41,-9]],c.light);
-    polygon(ctx,[[-23,8],[-71,48],[-58,58],[-18,38]],c.dark,'#09283c',3);
-    polygon(ctx,[[-31,16],[-60,44],[-54,46],[-20,24]],c.trim);
-    rounded(ctx,-39,-24,23,58,6,c.dark,'#09283c',3);
-    rounded(ctx,-40,-19,11,15,3,c.light);rounded(ctx,-40,16,11,12,3,c.main);
-    // Bent back leg, forward leg, and clearly separate boots.
-    polygon(ctx,[[-11,28],[-25,53],[-47,65],[-37,75],[-14,63],[6,40]],c.main,'#09283c',3);
-    polygon(ctx,[[-48,61],[-61,68],[-58,79],[-38,78],[-34,70]],c.dark,'#09283c',3);
-    polygon(ctx,[[8,28],[25,43],[25,65],[40,64],[43,34],[27,20]],c.light,'#09283c',3);
-    polygon(ctx,[[25,59],[20,74],[46,74],[50,65],[40,60]],c.main,'#09283c',3);
-    line(ctx,[[27,69],[43,69]],c.trim,3);
-    polygon(ctx,[[-20,-28],[9,-33],[30,-14],[25,25],[5,42],[-22,26],[-28,0]],c.main,'#09283c',3);
-    polygon(ctx,[[-16,-21],[7,-26],[22,-12],[18,4],[-14,1]],c.light);
-    polygon(ctx,[[-20,8],[22,11],[17,25],[3,34],[-15,23]],c.dark);
-    line(ctx,[[-17,8],[2,15],[22,11]],c.trim,3);
-    const core=ctx.createRadialGradient(2,-8,0,2,-8,16);
-    core.addColorStop(0,'#ffffff');core.addColorStop(.35,c.core);core.addColorStop(1,c.jet+'00');
-    ellipse(ctx,2,-8,16,16,core);polygon(ctx,[[2,-17],[10,-9],[2,0],[-6,-9]],c.core,'#ffffffb3',1.4);
-    // Helmet: central crest, bright eye visor, and cheek guards.
-    polygon(ctx,[[-18,-56],[-7,-71],[12,-68],[23,-51],[18,-31],[-6,-30],[-20,-39]],c.light,'#09283c',3);
-    polygon(ctx,[[-5,-69],[0,-84],[7,-69],[8,-49],[1,-42],[-5,-49]],c.trim,'#09283c',2.5);
-    polygon(ctx,[[-16,-53],[0,-47],[17,-52],[13,-41],[-2,-37],[-14,-43]],c.dark);
-    polygon(ctx,[[-12,-49],[-2,-45],[12,-48],[9,-43],[-1,-42],[-10,-45]],'#c2fcff');
-    polygon(ctx,[[-5,-35],[3,-31],[10,-35],[8,-29],[-3,-27]],c.main);
-    // One arm is aimed toward the next answer gate; the other carries a small shield.
-    polygon(ctx,[[21,-20],[35,-17],[39,1],[61,4],[60,19],[29,15],[22,2]],c.main,'#09283c',3);
-    polygon(ctx,[[49,0],[68,3],[74,10],[67,20],[49,17]],c.light,'#09283c',3);
-    rounded(ctx,65,5,13,10,3,c.dark,'#09283c',2);
-    ellipse(ctx,78,10,4,6,c.core);
-    polygon(ctx,[[-19,-18],[-34,-7],[-35,16],[-24,22],[-16,4]],c.light,'#09283c',3);
-    polygon(ctx,[[-42,3],[-25,6],[-20,23],[-32,36],[-47,22]],c.main,'#09283c',3);
-    line(ctx,[[-39,13],[-29,16],[-34,24]],c.trim,3);
-    // A soft aura keeps the suit readable against both stars and city silhouettes.
+    drawArmor(ctx,this.state.armor,{time:this.time,reduced:this.reduced,charge});
     ctx.restore();
   }
 
   drawMonster(ctx) {
-    if(this.state.phase==='victory')return;
+    if(this.state.phase==='victory'||this.monsterGone)return;
     const bob=this.reduced?0:Math.sin(this.time*2.1+1)*6;
     const damage=this.state.progress/10;
-    ctx.save();ctx.translate(850,250+bob);
+    const power=this.hit?Math.pow(1-clamp(this.hit.age/this.hit.duration,0,1),.65):0;
+    const recoil=power*(this.hit?.strong?42:28);
+    ctx.save();ctx.translate(850+(this.reduced?0:recoil),250+bob-(this.reduced?0:power*12));
     ctx.scale(1,Math.min(1,this.scaleX/this.scaleY));
+    if(!this.reduced)ctx.rotate(power*.20);
     const halo=ctx.createRadialGradient(0,0,20,0,0,130);
     halo.addColorStop(0,'#a988e927');halo.addColorStop(1,'#a988e900');
     ellipse(ctx,0,0,130,130,halo);
@@ -310,6 +326,15 @@ export class FlightScene {
     polygon(ctx,[[25,-56],[4,-50],[11,-39],[24,-43]],'#e8e897','#38445d',2);
     ellipse(ctx,-16,-47,2,3,'#2a304e');ellipse(ctx,16,-47,2,3,'#2a304e');
     line(ctx,[[-10,-31],[0,-28],[10,-31]],'#3b3258',2.5);
+    if(power){
+      // Local armor highlights communicate damage without flashing the whole sky.
+      ctx.save();ctx.globalAlpha=power*.78;
+      polygon(ctx,[[-29,-66],[-3,-75],[26,-65],[32,-39],[16,-20],[-16,-20],[-34,-42]],'#fff3d6','#fff8e9',2);
+      polygon(ctx,[[-34,-30],[0,-42],[34,-30],[39,16],[20,43],[-20,43],[-39,16]],'#fff1d0','#fff8e9',2);
+      polygon(ctx,[[-43,-28],[-69,-12],[-65,23],[-45,38],[-34,20],[-43,4],[-27,-4]],'#fff0cf');
+      polygon(ctx,[[43,-28],[69,-12],[65,23],[45,38],[34,20],[43,4],[27,-4]],'#fff0cf');
+      ctx.restore();
+    }
     // Ten readable shield segments fade as correct answers land.
     ctx.lineCap='round';
     for(let i=0;i<10;i++){
@@ -341,10 +366,10 @@ export class FlightScene {
         const x=shot.correct?842:655,targetY=shot.correct?250:y;
         const age=(t-.18)/.42;
         ctx.globalAlpha=(1-age)*.75;
-        const radius=15+age*(shot.correct?65:38);
+        const radius=this.reduced?(shot.correct?70:34):15+age*(shot.correct?65:38);
         ellipse(ctx,x,targetY,radius,radius,null,shot.correct?'#c5fcff':'#ffd69f',shot.correct?3:2);
         if(shot.correct){
-          ctx.translate(x,targetY);ctx.rotate(age*.5);
+          ctx.translate(x,targetY);if(!this.reduced)ctx.rotate(age*.5);
           for(let i=0;i<8;i++){
             const angle=i*Math.PI/4;
             line(ctx,[[Math.cos(angle)*(radius*.6),Math.sin(angle)*(radius*.6)],[Math.cos(angle)*(radius+12),Math.sin(angle)*(radius+12)]],'#e3feff',2);
@@ -355,9 +380,153 @@ export class FlightScene {
     }
   }
 
+  drawHitEffects(ctx) {
+    if(this.hit){
+      const age=clamp(this.hit.age/this.hit.duration,0,1),power=1-age;
+      const radius=this.reduced?100:28+age*125;
+      ctx.save();ctx.globalAlpha=power*.9;
+      ellipse(ctx,850,250,radius,radius*.9,null,'#fff0c5',this.hit.strong?6:4);
+      ctx.globalAlpha=power*.65;
+      ellipse(ctx,850,250,radius+10,radius*.9+10,null,'#9ceeff',2);
+      // Angular broken-shield lines remain legible with motion reduced.
+      line(ctx,[[768,202],[798,220],[785,243],[819,255],[804,286]],'#ffe8b0',4);
+      line(ctx,[[790,245],[765,263],[779,291]],'#fff8df',2.5);
+      line(ctx,[[882,176],[866,205],[895,217],[877,242]],'#ffe8b0',3);
+      star(ctx,816,224,13,'#fff7df',4);star(ctx,892,280,10,'#c5fbff',4);
+      ctx.restore();
+    }
+    ctx.save();
+    for(const shard of this.shards){
+      ctx.save();ctx.translate(shard.x,shard.y);if(!this.reduced)ctx.rotate(shard.angle);
+      ctx.globalAlpha=clamp(shard.life/shard.maxLife,0,1)*.85;
+      polygon(ctx,[[-shard.r,-shard.r*.5],[shard.r*.6,-shard.r],[shard.r,shard.r*.4],[-shard.r*.3,shard.r]],'#b9ceff88','#e7e6ff',1.3);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  drawUltimate(ctx) {
+    const finisher=this.finisher;if(!finisher)return;
+    const age=finisher.age,c=armorById(finisher.armor).palette;
+    const sy=this.y+(this.reduced?0:Math.sin(this.time*3.3)*4)+10*Math.min(1,this.scaleX/this.scaleY);
+    ctx.save();
+    if(age<.72){
+      const charge=clamp(age/.55,0,1),fade=clamp((.72-age)/.18,0,1);
+      const x=204,y=this.y,radius=this.reduced?72:98-charge*45;
+      ctx.globalAlpha=fade*(.3+charge*.6);ctx.lineWidth=3;
+      ellipse(ctx,x,y,radius,radius,null,c.jet,3);
+      ellipse(ctx,x,y,radius+17,radius+17,null,c.trim,1.5);
+      for(let i=0;i<6;i++){
+        const angle=i*Math.PI/3+(this.reduced?0:age*2.5);
+        const px=x+Math.cos(angle)*radius,py=y+Math.sin(angle)*radius;
+        star(ctx,px,py,4+charge*3,c.core,4);
+        line(ctx,[[px,py],[x+Math.cos(angle)*26,y+Math.sin(angle)*26]],c.jet,1);
+      }
+      const glow=ctx.createRadialGradient(x,y,0,x,y,80);
+      glow.addColorStop(0,c.core+'88');glow.addColorStop(1,c.jet+'00');ellipse(ctx,x,y,80,80,glow);
+    }
+    const beam=clamp((age-.55)/.12,0,1)*clamp((1.55-age)/.25,0,1);
+    if(beam>0){
+      ctx.globalAlpha=beam;ctx.lineJoin='round';ctx.lineCap='round';
+      const path=[[268,sy],[420,sy],[850,250]];
+      const gradient=ctx.createLinearGradient(268,sy,900,250);
+      gradient.addColorStop(0,c.core);gradient.addColorStop(.4,c.jet);gradient.addColorStop(1,c.trim);
+      const width=finisher.armor==='phantom'?22:finisher.armor==='frost'?50:68;
+      ctx.shadowColor=c.jet;ctx.shadowBlur=this.reduced?0:16;
+      line(ctx,path,c.jet+'30',width+28);line(ctx,path,gradient,width);
+      line(ctx,path,c.core,width*.44);line(ctx,path,'#fffff5',5);
+      ctx.shadowBlur=0;
+      const point=p=>[310+p*540,sy+(250-sy)*p];
+      switch(finisher.armor){
+        case 'thunder':
+          for(let j=-1;j<=1;j++){
+            const points=Array.from({length:13},(_,i)=>{
+              const p=i/12,[x,y]=point(p),wave=this.reduced?(i%2?1:-1):Math.sin(i*2.7+age*11+j);
+              return [x,y+j*20+wave*(12+Math.sin(p*Math.PI)*22)];
+            });
+            line(ctx,points,j===0?'#ffffdf':c.trim,j===0?4:2.5);
+          }
+          break;
+        case 'frost':
+          for(let i=0;i<6;i++){
+            const [x,y]=point(.12+i*.15),r=13+i%2*6;
+            polygon(ctx,Array.from({length:6},(_,k)=>[x+Math.cos(k*Math.PI/3)*r,y+Math.sin(k*Math.PI/3)*r]),'#d7faff66','#f0ffff',2);
+            line(ctx,[[x-r*.65,y],[x+r*.65,y]],c.core,2);line(ctx,[[x,y-r*.65],[x,y+r*.65]],c.core,2);
+          }
+          break;
+        case 'dragon':
+          for(let i=0;i<9;i++){
+            const [x,y]=point(.1+i*.1),wave=this.reduced?0:Math.sin(age*9+i)*8;
+            polygon(ctx,[[x-25,y],[x+10,y-39-wave],[x+3,y-10],[x+37,y],[x+1,y+12],[x+13,y+34+wave]],i%2?c.trim:c.main,null);
+          }
+          polygon(ctx,[[306,sy-24],[340,sy-54],[332,sy-22],[370,sy-10],[346,sy],[370,sy+10],[332,sy+22],[340,sy+54],[306,sy+24]],c.trim,c.core,2);
+          break;
+        case 'solar':{
+          const [x,y]=point(.48),rotation=this.reduced?0:age*.5;
+          for(let i=0;i<14;i++){
+            const a=i*Math.PI/7+rotation;
+            line(ctx,[[x+Math.cos(a)*34,y+Math.sin(a)*34],[x+Math.cos(a)*68,y+Math.sin(a)*68]],c.trim,5);
+          }
+          ellipse(ctx,x,y,36,36,c.trim);ellipse(ctx,x,y,23,23,c.core);
+          break;
+        }
+        case 'cosmos':
+          for(let i=0;i<6;i++){
+            const wingY=this.y-106+i*42;
+            polygon(ctx,[[166,wingY],[224,this.y],[200,wingY+14]],c.trim+'b0');
+            line(ctx,[[185,wingY],[350,sy+(wingY-this.y)*.55],[850,250]],i%2?c.core:c.trim,3.5);
+          }
+          star(ctx,793,250,43,c.core,6);star(ctx,793,250,25,c.trim,6);
+          break;
+        case 'phantom':
+          for(let i=0;i<5;i++){
+            const x=575+i*62,y=250+(i%2?-21:21),sweep=this.reduced?0:Math.sin(age*5+i)*9;
+            ctx.beginPath();ctx.moveTo(x-34,y-76-sweep);ctx.quadraticCurveTo(x+75,y-6,x-25,y+80+sweep);
+            ctx.strokeStyle=i%2?c.core:c.trim;ctx.lineWidth=7-i*.7;ctx.stroke();
+            line(ctx,[[x-24,y-57],[x+30,y+37]],c.jet,3);
+          }
+          break;
+        case 'nova':
+          for(let i=0;i<4;i++){
+            const [x,y]=point(.2+i*.22),r=21+i*3;
+            ellipse(ctx,x,y,r,r*.55,null,c.trim,2);
+            ellipse(ctx,x,y,r*.55,r,null,c.jet,2);
+            star(ctx,x,y,9,c.core,5);
+          }
+          line(ctx,[[674,184],[724,217],[757,168],[812,203],[855,172]],c.core,1.6);
+          for(const [x,y] of [[674,184],[724,217],[757,168],[812,203],[855,172]])star(ctx,x,y,5,c.trim,4);
+          break;
+        default:
+          for(const offset of [-24,24])line(ctx,[[270,sy+offset],[420,sy+offset],[850,250+offset*.25]],c.trim,3);
+          for(const p of [.28,.56,.82]){const [x,y]=point(p);ellipse(ctx,x,y,12,26,null,c.core,3);}
+      }
+      if(age>1.04){
+        const radius=this.reduced?70:35+clamp((age-1.04)/.45,0,1)*88;
+        ellipse(ctx,850,250,radius,radius,null,c.core,5);
+        star(ctx,850,250,this.reduced?30:48,c.trim,8);
+      }
+    }
+    if(age>=1.35){
+      const fade=clamp((2.2-age)/.5,0,1),radius=this.reduced?80:70+(age-1.35)*92;
+      ctx.globalAlpha=fade*.75;
+      ellipse(ctx,850,250,radius,radius,null,c.jet,3);
+      ellipse(ctx,850,250,radius*.7,radius*.7,null,c.trim,2);
+      for(let i=0;i<8;i++){
+        const angle=i*Math.PI/4+(this.reduced?0:age*.18);
+        star(ctx,850+Math.cos(angle)*radius,250+Math.sin(angle)*radius,7,c.core,4);
+      }
+    }
+    ctx.restore();
+  }
+
   drawParticles(ctx) {
     ctx.save();
-    for(const p of this.particles){ctx.globalAlpha=clamp(p.life/.28,0,1);ellipse(ctx,p.x,p.y,p.r,p.r,p.color);}
+    for(const p of this.particles){
+      ctx.globalAlpha=clamp(p.life/.28,0,1);
+      if(p.shape==='star')star(ctx,p.x,p.y,p.r,p.color,4);
+      else if(p.shape==='diamond')polygon(ctx,[[p.x,p.y-p.r],[p.x+p.r*.65,p.y],[p.x,p.y+p.r],[p.x-p.r*.65,p.y]],p.color);
+      else ellipse(ctx,p.x,p.y,p.r,p.r,p.color);
+    }
     ctx.restore();
     if(this.state.phase==='victory'){
       ctx.save();ctx.globalAlpha=.6;
@@ -378,7 +547,7 @@ export class FlightScene {
     ctx.setTransform(this.scaleX||1,0,0,this.scaleY||1,0,0);
     ctx.clearRect(0,0,WIDTH,HEIGHT);ctx.save();
     if(this.shake&&!this.reduced)ctx.translate(Math.sin(this.effectTime*75)*this.shake,Math.cos(this.effectTime*57)*this.shake*.5);
-    this.drawSky(ctx);this.drawLanes(ctx);this.drawMonster(ctx);this.drawHero(ctx);this.drawShots(ctx);this.drawParticles(ctx);
+    this.drawSky(ctx);this.drawLanes(ctx);this.drawUltimate(ctx);this.drawMonster(ctx);this.drawHero(ctx);this.drawShots(ctx);this.drawHitEffects(ctx);this.drawParticles(ctx);
     if(this.flash>0){ctx.fillStyle=`rgba(171,234,255,${this.flash*.1})`;ctx.fillRect(0,0,WIDTH,HEIGHT);}
     ctx.restore();
   }
@@ -390,6 +559,6 @@ export class FlightScene {
     this.raf=null;this.observer?.disconnect();
     if(!this.observer&&typeof window!=='undefined')window.removeEventListener('resize',this._resize);
     this.motionQuery?.removeEventListener?.('change',this.motionListener);
-    this.shots=[];this.particles=[];
+    this.shots=[];this.particles=[];this.shards=[];this.hit=null;this.finisher=null;
   }
 }

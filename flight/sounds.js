@@ -2,6 +2,16 @@
 const MAX_GROUPS = 3;
 const MASTER_VOLUME = 0.42;
 const FADE_SECONDS = 0.01;
+const ARMOR_SOUNDS = Object.freeze({
+  sky: { pitch: 1, hit: 0.205, body: 145, beam: 'triangle', flash: 1320 },
+  thunder: { pitch: 0.9, hit: 0.2, body: 165, beam: 'sawtooth', flash: 1450 },
+  solar: { pitch: 0.8, hit: 0.19, body: 172, beam: 'sawtooth', flash: 1050 },
+  frost: { pitch: 1.28, hit: 0.215, body: 132, beam: 'sine', flash: 1760 },
+  dragon: { pitch: 0.72, hit: 0.2, body: 185, beam: 'sawtooth', flash: 900 },
+  nova: { pitch: 1.16, hit: 0.225, body: 125, beam: 'triangle', flash: 1568 },
+  phantom: { pitch: 0.96, hit: 0.195, body: 128, beam: 'triangle', flash: 1174 },
+  cosmos: { pitch: 1.08, hit: 0.22, body: 115, beam: 'sine', flash: 1568 }
+});
 let context = null;
 let master = null;
 let noiseBuffer = null;
@@ -183,12 +193,7 @@ function fire(armor = 'sky') {
   cancelKind('retry');
   cancelKind('ready');
   cancelKind('victory');
-  const palette = {
-    sky: { pitch: 1, hit: 0.205, body: 145, beam: 'triangle', flash: 1320 },
-    solar: { pitch: 0.8, hit: 0.19, body: 172, beam: 'sawtooth', flash: 1050 },
-    nova: { pitch: 1.16, hit: 0.225, body: 125, beam: 'triangle', flash: 1568 }
-  };
-  const sound = palette[armor] || palette.sky;
+  const sound = ARMOR_SOUNDS[armor] || ARMOR_SOUNDS.sky;
   effect('fire', (group, time) => {
     // A tiny upward charge and a downward laser sweep form the immediate shot.
     tone(group, { start: time, duration: 0.045, from: 680 * sound.pitch,
@@ -213,7 +218,130 @@ function fire(armor = 'sky') {
     if (armor === 'nova') {
       tone(group, { start: hit + 0.035, duration: 0.105, from: 784,
         to: 1176, level: 0.035, cutoff: 1800 });
+    } else if (armor === 'thunder') {
+      [0.025, 0.065].forEach(offset => {
+        noise(group, { start: time + offset, duration: 0.028,
+          from: 1900, to: 850, level: 0.028 });
+      });
+    } else if (armor === 'frost') {
+      tone(group, { start: hit + 0.035, duration: 0.14,
+        from: 1568, to: 1396.91, level: 0.035, cutoff: 2100 });
+    } else if (armor === 'dragon') {
+      noise(group, { start: hit + 0.04, duration: 0.14,
+        from: 850, to: 290, level: 0.03 });
+    } else if (armor === 'phantom') {
+      [0.03, 0.075].forEach((offset, index) => {
+        tone(group, { start: time + offset, duration: 0.055,
+          from: 840 + index * 240, to: 180 + index * 60,
+          level: 0.028, wave: 'triangle', cutoff: 1500 });
+      });
+    } else if (armor === 'cosmos') {
+      [784, 1176].forEach((frequency, index) => {
+        tone(group, { start: hit + 0.035 + index * 0.065, duration: 0.085,
+          from: frequency, level: 0.02, cutoff: 1800 });
+      });
     }
+  });
+}
+
+function ultimate(armor = 'sky') {
+  if (!canPlay()) return;
+  // One staged sequence replaces prior shots; its peak stays near a normal hit.
+  stop();
+  const sound = ARMOR_SOUNDS[armor] || ARMOR_SOUNDS.sky;
+  effect('ultimate', (group, time) => {
+    // 0–0.55 s: a rising reactor and three quick energy pulses.
+    tone(group, { start: time, duration: 0.52, from: 90,
+      to: 360 * sound.pitch, level: 0.075, wave: 'triangle', cutoff: 850, attack: 0.1 });
+    tone(group, { start: time + 0.08, duration: 0.46, from: 220,
+      to: 880 * sound.pitch, level: 0.045, cutoff: 1500, attack: 0.055 });
+    [0.16, 0.28, 0.4].forEach((offset, index) => {
+      tone(group, { start: time + offset, duration: 0.08,
+        from: (300 + index * 100) * sound.pitch, to: (430 + index * 100) * sound.pitch,
+        level: 0.04, cutoff: 1700, attack: 0.01 });
+    });
+    noise(group, { start: time + 0.24, duration: 0.08,
+      from: 500, to: 1600, level: 0.025 });
+
+    // 0.55 s: the main cannon; layered sweeps supply weight without a volume jump.
+    const launch = time + 0.55;
+    tone(group, { start: launch, duration: 0.39, from: 1800 * sound.pitch,
+      to: 95, level: 0.16, wave: sound.beam, cutoff: 1900, attack: 0.006 });
+    tone(group, { start: launch, duration: 0.32, from: 330 * sound.pitch,
+      to: 52, level: 0.11, wave: 'triangle', cutoff: 950 });
+    noise(group, { start: launch, duration: 0.15,
+      from: 2000, to: 600, level: 0.075 });
+    tone(group, { start: time + 0.64, duration: 0.24, from: 700,
+      to: 140, level: 0.045, cutoff: 1400 });
+
+    // 1.10 s: a heavier, longer low impact, with the same conservative peak budget.
+    const hit = time + 1.1;
+    tone(group, { start: hit, duration: 0.33, from: sound.body * 1.05,
+      to: 38, level: 0.25, cutoff: 550, attack: 0.006 });
+    tone(group, { start: hit, duration: 0.23, from: 95,
+      to: 42, level: 0.07, wave: 'triangle', cutoff: 500 });
+    noise(group, { start: hit, duration: 0.15,
+      from: 1600 * sound.pitch, to: 340, level: 0.105 });
+    tone(group, { start: hit + 0.005, duration: 0.1, from: sound.flash,
+      to: sound.flash * 0.45, level: 0.055, cutoff: 2050 });
+    tone(group, { start: hit + 0.085, duration: 0.25, from: 65,
+      to: 40, level: 0.025, cutoff: 350, attack: 0.01 });
+
+    if (armor === 'thunder') {
+      [0.14, 0.29, 0.43, 0.56, 0.64, 0.72].forEach(offset => {
+        noise(group, { start: time + offset, duration: 0.035,
+          from: 2200, to: 900, level: 0.03 });
+      });
+    } else if (armor === 'solar') {
+      noise(group, { start: time + 0.6, duration: 0.14,
+        from: 1150, to: 450, level: 0.035 });
+      tone(group, { start: hit + 0.05, duration: 0.18, from: 180,
+        to: 70, level: 0.025, wave: 'triangle', cutoff: 700 });
+    } else if (armor === 'frost') {
+      [784, 1046.5, 1318.5].forEach((frequency, index) => {
+        tone(group, { start: time + 0.18 + index * 0.14, duration: 0.12,
+          from: frequency, to: frequency * 0.97, level: 0.03, cutoff: 2050 });
+      });
+      [1396.91, 1760].forEach((frequency, index) => {
+        tone(group, { start: hit + 0.04 + index * 0.08, duration: 0.13,
+          from: frequency, level: 0.022, cutoff: 2050 });
+      });
+    } else if (armor === 'dragon') {
+      tone(group, { start: launch, duration: 0.3, from: 180,
+        to: 72, level: 0.04, wave: 'sawtooth', cutoff: 650 });
+      noise(group, { start: time + 0.73, duration: 0.16,
+        from: 850, to: 300, level: 0.025 });
+      tone(group, { start: hit + 0.08, duration: 0.17, from: 180,
+        to: 70, level: 0.025, wave: 'triangle', cutoff: 650 });
+    } else if (armor === 'nova') {
+      tone(group, { start: time + 0.65, duration: 0.23, from: 450,
+        to: 1200, level: 0.035, cutoff: 1900 });
+      tone(group, { start: hit + 0.08, duration: 0.17, from: 784,
+        to: 1568, level: 0.025, cutoff: 1900 });
+    } else if (armor === 'phantom') {
+      [1200, 900, 1500].forEach((frequency, index) => {
+        tone(group, { start: time + 0.56 + index * 0.16, duration: 0.12,
+          from: frequency, to: 180, level: 0.045 - index * 0.005,
+          wave: 'triangle', cutoff: 1650 });
+      });
+    } else if (armor === 'cosmos') {
+      tone(group, { start: time + 0.18, duration: 0.2, from: 523.25,
+        to: 530, level: 0.025, cutoff: 1600, attack: 0.015 });
+      tone(group, { start: launch, duration: 0.22, from: 440,
+        to: 1320, level: 0.04, cutoff: 1800 });
+      [523.25, 784].forEach(frequency => {
+        tone(group, { start: hit + 0.03, duration: 0.25,
+          from: frequency, level: 0.015, cutoff: 1700, attack: 0.012 });
+      });
+    }
+
+    // 1.50–2.10 s: soft stars settle; no long noise tail or queued callbacks.
+    [523.25, 659.25, 784, 1046.5].forEach((frequency, index) => {
+      tone(group, { start: time + [1.5, 1.65, 1.79, 1.92][index],
+        duration: index === 3 ? 0.18 : 0.16,
+        from: frequency * sound.pitch, to: frequency * sound.pitch * 1.015,
+        level: [0.035, 0.03, 0.025, 0.025][index], cutoff: 2050, attack: 0.012 });
+    });
   });
 }
 
@@ -262,4 +390,4 @@ function victory() {
   });
 }
 
-export const FlightSounds = Object.freeze({ enable, disable, stop, ready, fire, retry, victory });
+export const FlightSounds = Object.freeze({ enable, disable, stop, ready, fire, retry, victory, ultimate });
