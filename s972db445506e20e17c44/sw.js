@@ -1,18 +1,33 @@
 'use strict';
 const scopeURL=new URL(self.registration.scope);
 const prefix='listen-'+scopeURL.pathname+'-';
-const version='8621fcce7030';
+const version='6438c6a5160f';
 const store=prefix+version;
-const core=['./','manifest.webmanifest','touch.png','icon192.png','icon512.png','p.bin'];
+const core=['./','manifest.webmanifest','touch.png','icon192.png','icon512.png','p.bin','y.bin'];
 const inventory=core.map(p=>new URL(p,scopeURL).href);
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const box=await caches.open(store);
- await box.addAll(inventory.map(u=>new Request(u,{cache:'reload',credentials:'omit'})));
+ await Promise.all(inventory.map(async u=>{
+  const url=new URL(u);url.searchParams.set('rev',version);
+  const res=await fetch(url.href,{cache:'no-store',credentials:'omit'});
+  if(!res.ok)throw new Error('missing resource');
+  if(u===scopeURL.href&&!(await res.clone().text()).includes("const build='"+version+"'"))throw new Error('old page');
+  await box.put(u,res)
+ }));
+ for(const name of await caches.keys()){
+  if(!name.startsWith(prefix)||name===store)continue;
+  const prior=await caches.open(name);
+  for(const f of ['a.bin','b.bin','c.bin']){
+   const path=new URL(f,scopeURL).href;
+   const res=await prior.match(path);
+   if(res&&res.ok&&!await box.match(path))try{await box.put(path,res)}catch{}
+  }
+ }
  await self.skipWaiting()
 })()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
  for(const name of await caches.keys()){
-  if(name.startsWith(prefix)&&name!==store)await caches.delete(name);
+  if(name.startsWith(prefix)&&name!==store){const old=await caches.open(name);const fresh=await caches.open(store);let ok=true;for(const f of ["a.bin","b.bin","c.bin"]){const u=new URL(f,scopeURL).href;if(await old.match(u)&&!await fresh.match(u))ok=false}if(ok)await caches.delete(name)}
  }
  await self.clients.claim()
 })()));
