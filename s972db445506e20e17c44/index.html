@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="随听">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HrgIYIeYmCfeUbJdYEGu7OfrpHot6l+nVGOnXLvyyeQ=' 'sha256-GDtJLRSTLdnwrurzEVKPUbHsm/Idi84Jb4u68N91V/0=' 'sha256-kP9FgGnYbZ7qbIJ6xL72Kfv7lO/Qoe7OxUMtQmEujKo='; connect-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: https://podtrac.com https://*.podtrac.com https://traffic.omny.fm https://*.tritondigital.com https://*.omnycontent.com https://*.simplecastaudio.com; frame-src https://www.youtube-nocookie.com; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-iDdToUqNiOAuLrENNPHFrb+rVtT8g+/MFLkV2f1Tyqs=' 'sha256-GDtJLRSTLdnwrurzEVKPUbHsm/Idi84Jb4u68N91V/0=' 'sha256-jrrqc4UPH78YVEtGfEpqWWexPEjxwEYqPNZd51qWIJQ='; connect-src 'self' https://podtrac.com https://*.podtrac.com https://traffic.omny.fm https://*.tritondigital.com https://*.omnycontent.com https://*.simplecastaudio.com; worker-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: https://podtrac.com https://*.podtrac.com https://traffic.omny.fm https://*.tritondigital.com https://*.omnycontent.com https://*.simplecastaudio.com; frame-src https://www.youtube-nocookie.com; object-src 'none'; form-action 'none'; base-uri 'none'">
 <link rel="apple-touch-icon" sizes="180x180" href="touch.png">
 <link rel="icon" href="icon192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -43,7 +43,7 @@ body{margin:0}
 </style></head>
 <body>
 <div id="entry">
-<div class="top">LISTEN　02<span id="edition" class="tag">个人版</span></div>
+<div class="top">LISTEN　03<span id="edition" class="tag">个人版</span></div>
 <img class="mark" alt="" src="touch.png" />
 <h1>随听</h1>
 <p id="subtitle">输入解锁码，打开你的练习。</p>
@@ -53,14 +53,14 @@ body{margin:0}
 <button id="open" type="submit">解锁练习　→</button>
 <p id="msg" role="status">解锁码由资料提供者单独交给你</p>
 </form>
-<div id="help"><b>添加到 iPhone 主屏幕</b><p>在 Safari 中轻点“共享”，选择“添加到主屏幕”。如有“作为网页 App 打开”选项，请开启后再添加。</p><p>第一次请联网从主屏幕图标进入，再输入解锁码。等到显示“离线就绪”即可断网。</p></div>
+<div id="help"><b>添加到 iPhone 主屏幕</b><p>在 Safari 中轻点“共享”，选择“添加到主屏幕”。如有“作为网页 App 打开”选项，请开启后再添加。</p><p>第一次请联网从主屏幕图标进入，再输入解锁码。请在“原声”页打开“离线库”，选择要保存的播客。</p></div>
 <noscript>请在 Safari 中启用 JavaScript 后重试。</noscript>
 </div>
 <script>(()=>{
 'use strict';
 const one=id=>document.getElementById(id);
 const here=new URL('./',location.href);
-const build='6438c6a5160f';
+const build='6ac52ef1516f';
 const namespace='listen-'+here.pathname+'-'+build;
 const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 const preview=!!one('fileData');
@@ -74,7 +74,7 @@ if(preview){
  one('help').innerHTML='<b>本机预览</b><p>此文件内含三条音轨，可在电脑浏览器里试听。发布到 HTTPS 网站后，才能从 Safari 安装到 iPhone。</p>';
  one('edition').textContent='本机预览'
 }else if(standalone){
- one('help').innerHTML='<b>离线练习</b><p>首次解锁会保存约 14 MB 的练习音频和索引。原节目需联网播放。</p>';
+ one('help').innerHTML='<b>离线练习</b><p>首次解锁会保存约 14 MB 的练习音频和索引。节目原声请到“离线库”单独保存。</p>';
  one('edition').textContent=navigator.onLine?'主屏幕版':'离线打开'
 }
 one('peek').onclick=()=>{
@@ -134,6 +134,7 @@ async function decode(name,packed,key){
 async function openDeck(pass){
  const secret=await crypto.subtle.importKey('raw',utf.encode(pass),'PBKDF2',false,['deriveKey']);
  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},secret,{name:'AES-GCM',length:256},false,['decrypt']);
+ const deviceKey=await crypto.subtle.deriveKey({name:'PBKDF2',salt:utf.encode(here.pathname+'|local-audio-1|a8c4e5f8ad0a'),iterations:600000,hash:'SHA-256'},secret,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
  const deck=JSON.parse(new TextDecoder().decode(await decode('p',await readPart('p'),key)));
  const original=document.createElement('script');
  try{
@@ -184,7 +185,7 @@ async function openDeck(pass){
     show('保存中','正在保存音频　'+(i+1)+' / 3',true);await audio(name)
    }
    if(!await cachedAll())throw new Error('not saved');
-   show('✓ 练习离线就绪','模拟练习已保存 · 原声需联网',true);
+   show('✓ 练习离线就绪','模拟练习已保存 · 原声请到离线库保存',true);
    if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})
   }catch{
    openFiles={};
@@ -207,7 +208,8 @@ async function openDeck(pass){
   Object.values(urls).forEach(u=>URL.revokeObjectURL(u));
   document.body.style.visibility='hidden';location.reload()
  };
- document.body.append(original);
+ window.keyForLocalPlayback=deviceKey;
+ try{document.body.append(original)}finally{delete window.keyForLocalPlayback}
  window.addEventListener('pagehide',()=>one('music')?.pause())
 }
 form.addEventListener('submit',async e=>{
