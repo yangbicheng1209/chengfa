@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-Hans"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f5f6ef">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="随听">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-F4OEPlC+twph5R3uRPl2Hx/9VWgIMf9fTr5kWOq5cJQ=' 'sha256-GDtJLRSTLdnwrurzEVKPUbHsm/Idi84Jb4u68N91V/0='; connect-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; object-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="apple-touch-icon" sizes="180x180" href="touch.png">
+<link rel="icon" href="icon192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>随听</title>
+<style>
+*{box-sizing:border-box}
+html{background:#f5f6ef;color:#112f39;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+body{margin:0}
+[hidden]{display:none!important}
+#entry{margin:auto;max-width:440px;padding:calc(env(safe-area-inset-top) + 28px) 25px calc(env(safe-area-inset-bottom) + 22px)}
+#entry .top{display:flex;justify-content:space-between;align-items:center;font:600 11px/1.5 ui-monospace,Menlo,monospace;letter-spacing:2px;color:#076257}
+#entry .tag{letter-spacing:0;font:500 13px -apple-system,sans-serif;display:flex;gap:6px;align-items:center}
+#entry .tag:before{content:"";width:7px;height:7px;display:inline-block;border-radius:50%;background:#eb9862}
+#entry .mark{height:77px;width:77px;display:block;border-radius:21px;margin:clamp(32px,7vh,78px) 0 20px}
+#entry h1{font-size:35px;letter-spacing:1px;margin:0 0 6px;line-height:1.25}
+#entry p{font-size:15px;line-height:1.55;color:#456164;margin:0}
+#entry .pad{margin-top:30px;padding:20px 18px;border-radius:20px;background:white;border:1px solid #dee6df}
+#entry label{display:flex;justify-content:space-between;align-items:center;font-weight:650;font-size:15px}
+#entry input{display:block;width:100%;margin:10px 0 0;background:#f6f8f5;border:1px solid #bed1c8;min-height:52px;border-radius:12px;padding:10px 12px;font:500 17px ui-monospace,Menlo,monospace;color:#142f3d;letter-spacing:1.3px}
+#entry input:focus{outline:2px solid #147562;outline-offset:2px}
+#entry input::placeholder{font:400 15px -apple-system,sans-serif;color:#768584;letter-spacing:0}
+#entry button{font:600 15px -apple-system,sans-serif;cursor:pointer;appearance:none;color:#166352;background:none;border:0;touch-action:manipulation}
+#entry #peek{padding:7px 0 7px 10px;font-size:14px}
+#entry #open{display:flex;justify-content:center;align-items:center;gap:8px;padding:14px;background:#103b40;width:100%;border-radius:12px;color:#fff;min-height:51px;margin:14px 0 10px;font-size:17px}
+#entry #msg{min-height:21px;font-size:13px;text-align:center}
+#entry #msg.issue{color:#9a3916}
+#entry #help{margin:23px 2px 0;border-top:1px solid #c8d7d2;padding-top:18px}
+#entry #help p{font-size:14px;margin:5px 0 0}
+#entry #help b{font-size:15px}
+#entry #open:disabled{opacity:.65}
+</style></head>
+<body>
+<div id="entry">
+<div class="top">LISTEN<span id="edition" class="tag">个人版</span></div>
+<img class="mark" alt="" src="touch.png" />
+<h1>随听</h1>
+<p id="subtitle">输入解锁码，打开你的练习。</p>
+<form id="access" class="pad" autocomplete="off">
+<label for="pin">解锁码<button type="button" id="peek">显示</button></label>
+<input id="pin" placeholder="粘贴或输入解锁码" type="password" inputmode="text" autocapitalize="characters" spellcheck="false" autocorrect="off" maxlength="90" autocomplete="off" required>
+<button id="open" type="submit">解锁练习　→</button>
+<p id="msg" role="status">解锁码由资料提供者单独交给你</p>
+</form>
+<div id="help"><b>添加到 iPhone 主屏幕</b><p>在 Safari 中轻点“共享”，选择“添加到主屏幕”。如有“作为网页 App 打开”选项，请开启后再添加。</p><p>第一次请联网从主屏幕图标进入，再输入解锁码。等到显示“离线就绪”即可断网。</p></div>
+<noscript>请在 Safari 中启用 JavaScript 后重试。</noscript>
+</div>
+<script>(()=>{
+'use strict';
+const one=id=>document.getElementById(id);
+const here=new URL('./',location.href);
+const build='8621fcce7030';
+const namespace='listen-'+here.pathname+'-'+build;
+const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+const preview=!!one('fileData');
+const form=one('access'),field=one('pin'),btn=one('open'),hint=one('msg');
+const utf=new TextEncoder();
+const unlockBytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const salt=unlockBytes('V2cE/9tmX/OsuuvCJ4D4rQ==');
+const blobParts=preview?JSON.parse(one('fileData').textContent):null;
+let showError=t=>{hint.classList.add('issue');hint.textContent=t;btn.disabled=false;btn.textContent='解锁练习　→'};
+if(preview){
+ one('help').innerHTML='<b>本机预览</b><p>此文件内含三条音轨，可在电脑浏览器里试听。发布到 HTTPS 网站后，才能从 Safari 安装到 iPhone。</p>';
+ one('edition').textContent='本机预览'
+}else if(standalone){
+ one('help').innerHTML='<b>离线练习</b><p>首次解锁后会自动保存约 14 MB 的音频。保持页面打开，等到显示“离线就绪”。</p>';
+ one('edition').textContent=navigator.onLine?'主屏幕版':'离线打开'
+}
+one('peek').onclick=()=>{
+ const hide=field.type==='text';field.type=hide?'password':'text';one('peek').textContent=hide?'显示':'隐藏'
+};
+const canSave=!preview&&'serviceWorker' in navigator&&'caches' in window;
+let registration=null;
+function prepare(){
+ if(!canSave)return Promise.resolve(false);
+ if(!registration)registration=(async()=>{
+  let r;
+  try{r=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'})}
+  catch(e){r=await navigator.serviceWorker.getRegistration(here.href);if(!r?.active||!navigator.serviceWorker.controller)return false}
+  if(r.scope!==here.href)return false;
+  const ready=await Promise.race([navigator.serviceWorker.ready,new Promise(res=>setTimeout(()=>res(null),25000))]);
+  return !!ready&&ready.scope===here.href
+ })().catch(()=>false);
+ return registration
+}
+if(canSave)prepare();
+async function storage(){
+ if(!canSave)return null;
+ try{return await caches.open(namespace)}catch{return null}
+}
+async function readPart(name){
+ if(preview)return unlockBytes(blobParts[name]);
+ const url=new URL(name+'.bin',here).href;
+ const cache=await storage();
+ if(cache){
+  const cached=await cache.match(url);
+  if(cached)return new Uint8Array(await cached.arrayBuffer())
+ }
+ const r=await fetch(url,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+ if(!r.ok)throw new Error('unavailable');
+ return new Uint8Array(await r.arrayBuffer())
+}
+async function decode(name,packed,key){
+ const array=await crypto.subtle.decrypt({name:'AES-GCM',iv:packed.subarray(0,12),additionalData:utf.encode(name)},key,packed.subarray(12));
+ return array
+}
+async function openDeck(pass){
+ const secret=await crypto.subtle.importKey('raw',utf.encode(pass),'PBKDF2',false,['deriveKey']);
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},secret,{name:'AES-GCM',length:256},false,['decrypt']);
+ const deck=JSON.parse(new TextDecoder().decode(await decode('p',await readPart('p'),key)));
+ const style=document.createElement('style');style.textContent=deck.css;document.head.append(style);
+ const script=document.createElement('script');script.textContent=deck.js;
+ let busy=false,openFiles={},urls={};
+ function audio(name){
+  if(!openFiles[name]){
+   openFiles[name]=(async()=>{
+    try{
+     const packed=await readPart(name);
+     const clear=await decode(name,packed,key);
+     const blob=new Blob([clear],{type:'audio/mpeg'});
+     if(!urls[name])urls[name]=URL.createObjectURL(blob);
+     const cache=await storage();
+     if(cache)try{
+      const path=new URL(name+'.bin',here).href;
+      if(!await cache.match(path))await cache.put(path,new Response(packed,{headers:{'Content-Type':'application/octet-stream'}}))
+     }catch{}
+     return urls[name]
+    }catch(e){delete openFiles[name];throw e}
+   })()
+  }
+  return openFiles[name]
+ }
+ window.readLocalTrack=audio;
+ field.value='';
+ document.body.innerHTML=deck.markup;
+ const save=one('save'),msg=one('cacheInfo');
+ const show=(label,status,disable=false)=>{
+  msg.textContent=status;save.textContent=label;save.disabled=disable;
+ };
+ async function cachedAll(){
+  const cache=await storage();if(!cache)return false;
+  const names=['./','p.bin','a.bin','b.bin','c.bin','manifest.webmanifest','touch.png'];
+  for(const n of names){const hit=await cache.match(new URL(n,here).href);if(!hit||!hit.ok)return false}
+  return true
+ }
+ async function saveAll(){
+  if(busy)return;
+  busy=true;
+  try{
+   show('准备中','请保持此页打开',true);
+   if(!await prepare()){registration=null;throw new Error('not ready')}
+   for(const [i,name] of ['a','b','c'].entries()){
+    show('保存中','正在保存音频　'+(i+1)+' / 3',true);await audio(name)
+   }
+   if(!await cachedAll())throw new Error('not saved');
+   show('✓ 离线就绪','全部 3 条音轨已保存',true);
+   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})
+  }catch{
+   openFiles={};
+   show('重新保存','未保存完整，请联网重试或检查可用空间')
+  }finally{busy=false}
+ }
+ document.body.append(script);
+ if(preview){show('本机预览','三条音轨均已内嵌',true)}
+ else if(!canSave){show('仅在线','当前浏览器不支持离线保存',true)}
+ else{
+  save.onclick=saveAll;
+  if(standalone){saveAll()}
+  else {
+   show('保存到本机','约 14 MB · 安装后需在主屏幕版另存');
+   cachedAll().then(yes=>{if(yes&&!busy)show('✓ 离线就绪','已保存至当前浏览器',true)}).catch(()=>{})
+  }
+ }
+ one('exitPrivate').onclick=()=>{
+  one('music').pause();
+  Object.values(urls).forEach(u=>URL.revokeObjectURL(u));
+  document.body.style.visibility='hidden';location.reload()
+ };
+ window.addEventListener('pagehide',()=>one('music')?.pause())
+}
+form.addEventListener('submit',async e=>{
+ e.preventDefault();
+ if(btn.disabled)return;
+ if(!window.crypto?.subtle){showError('请在 Safari 或电脑浏览器中打开。');return}
+ const value=field.value.trim().toUpperCase().replace(/[\s-]/g,'');
+ if(value.length!==16){showError('请输入完整的 16 位解锁码。');return}
+ btn.disabled=true;btn.textContent='正在打开…';hint.classList.remove('issue');hint.textContent='正在本机核对解锁码';
+ try{await openDeck(value)}
+ catch(e){
+  if(e.name==='OperationError'){showError('解锁码不匹配，请重新输入。')}
+  else{showError('请联网重试，或在系统浏览器中打开。')}
+ }
+});
+})();
+</script></body></html>
